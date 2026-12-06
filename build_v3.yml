@@ -1,0 +1,676 @@
+name: build-apk
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Criar os arquivos do app
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'NewTouch'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          EOF
+          mkdir -p app
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.ksnexus.newtouch'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.ksnexus.newtouch'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+          EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="false"
+                  android:label="@string/app_name">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".TouchService"
+                      android:exported="true"
+                      android:label="@string/app_name"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/accessibility_service_config.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"
+              android:notificationTimeout="200"
+              android:description="@string/service_description" />
+          EOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">KS Teclas</string>
+              <string name="service_description">Mostra teclas W, A, S e D flutuantes que geram deslizes no jogo quando você toca nelas.</string>
+          </resources>
+          EOF
+          mkdir -p app/src/main/java/com/ksnexus/newtouch
+          cat > app/src/main/java/com/ksnexus/newtouch/MainActivity.java <<'EOF'
+          package com.ksnexus.newtouch;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              private TextView status;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  int pad = (int) (20 * getResources().getDisplayMetrics().density);
+
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setPadding(pad, pad, pad, pad);
+
+                  TextView info = new TextView(this);
+                  info.setTextSize(16);
+                  info.setText("KS Teclas\n\n"
+                          + "1) Toque em \"Abrir Acessibilidade\", procure \"KS Teclas\" e ligue.\n"
+                          + "2) Se o Android bloquear (Android 13 ou mais novo), toque em \"Liberar configurações restritas\", "
+                          + "abra o menu de três pontos no canto da tela, escolha \"Permitir configurações restritas\" e repita o passo 1.\n"
+                          + "3) Aparecem as teclas W, A, S e D e o ícone flutuante \"KS\". Toque numa tecla para fazer o deslize naquela direção no jogo "
+                          + "(W cima, S baixo, A esquerda, D direita).\n\n"
+                          + "Para mudar as teclas de lugar: toque no ícone \"KS\", ligue \"Mover teclas\", arraste cada tecla e desligue \"Mover teclas\".");
+                  col.addView(info);
+
+                  status = new TextView(this);
+                  status.setTextSize(16);
+                  status.setPadding(0, pad, 0, pad);
+                  col.addView(status);
+
+                  Button b1 = new Button(this);
+                  b1.setText("Abrir Acessibilidade");
+                  b1.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                      }
+                  });
+                  col.addView(b1);
+
+                  Button b2 = new Button(this);
+                  b2.setText("Liberar configurações restritas");
+                  b2.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                  Uri.parse("package:" + getPackageName()));
+                          startActivity(i);
+                      }
+                  });
+                  col.addView(b2);
+
+                  ScrollView sv = new ScrollView(this);
+                  sv.addView(col);
+                  setContentView(sv);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  status.setText(isServiceEnabled() ? "Status: serviço LIGADO" : "Status: serviço DESLIGADO");
+              }
+
+              private boolean isServiceEnabled() {
+                  String enabled = Settings.Secure.getString(getContentResolver(),
+                          Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                  if (enabled == null) return false;
+                  String full = getPackageName() + "/" + TouchService.class.getName();
+                  String shortName = getPackageName() + "/." + TouchService.class.getSimpleName();
+                  return enabled.contains(full) || enabled.contains(shortName);
+              }
+          }
+          EOF
+          mkdir -p app/src/main/java/com/ksnexus/newtouch
+          cat > app/src/main/java/com/ksnexus/newtouch/TouchService.java <<'EOF'
+          package com.ksnexus.newtouch;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.util.DisplayMetrics;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.CompoundButton;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.Switch;
+          import android.widget.TextView;
+
+          import java.util.ArrayDeque;
+
+          /**
+           * Teclas W A S D flutuantes. Ao tocar numa tecla, o serviço gera um deslize curto naquela direção numa área
+           * livre da tela (longe das teclas), e o jogo recebe o gesto como um deslize normal.
+           */
+          public class TouchService extends AccessibilityService {
+
+              // Valores NÃO calibrados: dependem do jogo e do aparelho. Ajuste depois de testar.
+              private static final float SWIPE_LEN_DP = 180f;
+              private static final long SWIPE_MS = 100;
+              private static final float KEY_SIZE_DP = 56f;
+              private static final float CLEAR_MARGIN_DP = 24f;
+              private static final int MAX_QUEUE = 3;
+
+              private static final int UP = 0, DOWN = 1, LEFT = 2, RIGHT = 3;
+              private static final String[] LABELS = {"W", "S", "A", "D"};
+              private static final float[][] DEFAULT_OFFSET_DP = {{60f, 0f}, {60f, 60f}, {0f, 60f}, {120f, 60f}};
+              private static final float[][] CENTERS = {
+                      {0.5f, 0.35f}, {0.5f, 0.5f}, {0.5f, 0.2f}, {0.3f, 0.35f}, {0.7f, 0.35f}, {0.5f, 0.65f}};
+              private static final String PREFS = "ksnexus_keys";
+
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private final ArrayDeque<Integer> queue = new ArrayDeque<Integer>();
+              private final TextView[] keys = new TextView[4];
+              private final WindowManager.LayoutParams[] keyLp = new WindowManager.LayoutParams[4];
+              private final boolean[] pressed = new boolean[4];
+              private WindowManager wm;
+              private SharedPreferences prefs;
+              private float dp;
+              private Panel panel;
+              private boolean editMode;
+              private boolean keysVisible = true;
+              private boolean busy;
+              private int sent, done, cancelled, refused;
+
+              private int px(float v) { return (int) (v * dp + 0.5f); }
+
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  if (panel != null) return;
+                  wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                  prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                  dp = getResources().getDisplayMetrics().density;
+                  createKeys();
+                  panel = new Panel(this, wm, new Panel.Listener() {
+                      @Override public void onKeysVisible(boolean on) { setKeysVisible(on); }
+                      @Override public void onEditMode(boolean on) { setEditMode(on); }
+                  });
+                  panel.attach();
+                  updateStatus();
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+
+              @Override public void onInterrupt() { }
+
+              @Override
+              public boolean onUnbind(android.content.Intent intent) {
+                  cleanup();
+                  return super.onUnbind(intent);
+              }
+
+              @Override
+              public void onDestroy() {
+                  cleanup();
+                  super.onDestroy();
+              }
+
+              private void cleanup() {
+                  queue.clear();
+                  busy = false;
+                  for (int i = 0; i < keys.length; i++) {
+                      if (keys[i] != null) {
+                          try { wm.removeView(keys[i]); } catch (RuntimeException ignored) { }
+                          keys[i] = null;
+                      }
+                  }
+                  if (panel != null) {
+                      panel.detach();
+                      panel = null;
+                  }
+              }
+
+              // ---------- teclas ----------
+
+              private void createKeys() {
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  for (int i = 0; i < 4; i++) {
+                      TextView v = new TextView(this);
+                      v.setText(LABELS[i]);
+                      v.setTextColor(Color.WHITE);
+                      v.setTypeface(Typeface.DEFAULT_BOLD);
+                      v.setTextSize(20);
+                      v.setGravity(Gravity.CENTER);
+
+                      final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                              px(KEY_SIZE_DP), px(KEY_SIZE_DP),
+                              WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                      | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                              PixelFormat.TRANSLUCENT);
+                      lp.gravity = Gravity.TOP | Gravity.START;
+                      int defX = px(24f + DEFAULT_OFFSET_DP[i][0]);
+                      int defY = Math.max(0, m.heightPixels - px(230f - DEFAULT_OFFSET_DP[i][1]));
+                      lp.x = prefs.getInt("kx" + i, defX);
+                      lp.y = prefs.getInt("ky" + i, defY);
+
+                      keys[i] = v;
+                      keyLp[i] = lp;
+                      v.setOnTouchListener(new KeyTouch(i, lp));
+                      applyStyle(i);
+                      try { wm.addView(v, lp); } catch (RuntimeException ignored) { }
+                  }
+              }
+
+              private void applyStyle(int i) {
+                  if (keys[i] == null) return;
+                  GradientDrawable g = new GradientDrawable();
+                  g.setShape(GradientDrawable.OVAL);
+                  g.setColor(pressed[i] ? 0xCC3DDC84 : 0xB3202020);
+                  g.setStroke(px(2f), editMode ? 0xFFFFA000 : 0xFF3DDC84);
+                  keys[i].setBackground(g);
+              }
+
+              private void setKeysVisible(boolean on) {
+                  keysVisible = on;
+                  for (int i = 0; i < keys.length; i++) {
+                      if (keys[i] != null) keys[i].setVisibility(on ? View.VISIBLE : View.GONE);
+                  }
+              }
+
+              private void setEditMode(boolean on) {
+                  editMode = on;
+                  for (int i = 0; i < keys.length; i++) applyStyle(i);
+              }
+
+              private final class KeyTouch implements View.OnTouchListener {
+                  private final int idx;
+                  private final WindowManager.LayoutParams lp;
+                  private float downX, downY;
+                  private int startX, startY;
+
+                  KeyTouch(int idx, WindowManager.LayoutParams lp) {
+                      this.idx = idx;
+                      this.lp = lp;
+                  }
+
+                  @Override
+                  public boolean onTouch(View v, MotionEvent e) {
+                      switch (e.getActionMasked()) {
+                          case MotionEvent.ACTION_DOWN:
+                              if (editMode) {
+                                  downX = e.getRawX();
+                                  downY = e.getRawY();
+                                  startX = lp.x;
+                                  startY = lp.y;
+                              } else {
+                                  pressed[idx] = true;
+                                  applyStyle(idx);
+                                  requestSwipe(idx);
+                              }
+                              return true;
+                          case MotionEvent.ACTION_MOVE:
+                              if (editMode) {
+                                  lp.x = Math.max(0, (int) (startX + e.getRawX() - downX));
+                                  lp.y = Math.max(0, (int) (startY + e.getRawY() - downY));
+                                  try { wm.updateViewLayout(v, lp); } catch (RuntimeException ignored) { }
+                              }
+                              return true;
+                          case MotionEvent.ACTION_UP:
+                          case MotionEvent.ACTION_CANCEL:
+                              if (editMode) {
+                                  prefs.edit().putInt("kx" + idx, lp.x).putInt("ky" + idx, lp.y).apply();
+                              }
+                              pressed[idx] = false;
+                              applyStyle(idx);
+                              return true;
+                          default:
+                              return false;
+                      }
+                  }
+              }
+
+              // ---------- injeção de deslizes ----------
+
+              private final AccessibilityService.GestureResultCallback callback =
+                      new AccessibilityService.GestureResultCallback() {
+                          @Override public void onCompleted(GestureDescription g) { done++; next(); }
+                          @Override public void onCancelled(GestureDescription g) { cancelled++; next(); }
+                      };
+
+              private void next() {
+                  busy = false;
+                  updateStatus();
+                  Integer d = queue.poll();
+                  if (d != null) injectSwipe(d.intValue());
+              }
+
+              private void requestSwipe(int dir) {
+                  if (busy) {
+                      if (queue.size() < MAX_QUEUE) queue.add(Integer.valueOf(dir));
+                      return;
+                  }
+                  injectSwipe(dir);
+              }
+
+              private void injectSwipe(int dir) {
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  float len = SWIPE_LEN_DP * dp;
+                  float[] c = pickCenter(m, len, dir);
+                  float vx = 0f, vy = 0f;
+                  switch (dir) {
+                      case UP:   vy = -1f; break;
+                      case DOWN: vy = 1f; break;
+                      case LEFT: vx = -1f; break;
+                      default:   vx = 1f; break;
+                  }
+                  Path p = new Path();
+                  p.moveTo(c[0] - vx * len / 2f, c[1] - vy * len / 2f);
+                  p.lineTo(c[0] + vx * len / 2f, c[1] + vy * len / 2f);
+                  GestureDescription.StrokeDescription stroke =
+                          new GestureDescription.StrokeDescription(p, 0, SWIPE_MS);
+                  GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+                  busy = true;
+                  sent++;
+                  if (!dispatchGesture(gesture, callback, handler)) {
+                      busy = false;
+                      refused++;
+                      queue.clear();
+                  }
+                  updateStatus();
+              }
+
+              /** Escolhe o meio do deslize numa área da tela que não cobre nenhuma tecla. */
+              private float[] pickCenter(DisplayMetrics m, float len, int dir) {
+                  float halfX = (dir == LEFT || dir == RIGHT) ? len / 2f : 0f;
+                  float halfY = (dir == UP || dir == DOWN) ? len / 2f : 0f;
+                  float margin = CLEAR_MARGIN_DP * dp;
+                  float ks = px(KEY_SIZE_DP);
+                  float[] best = null;
+                  for (int n = 0; n < CENTERS.length; n++) {
+                      float cx = CENTERS[n][0] * m.widthPixels;
+                      float cy = CENTERS[n][1] * m.heightPixels;
+                      float x1 = cx - halfX - margin, x2 = cx + halfX + margin;
+                      float y1 = cy - halfY - margin, y2 = cy + halfY + margin;
+                      if (x1 < 1f || y1 < 1f || x2 > m.widthPixels - 1f || y2 > m.heightPixels - 1f) continue;
+                      boolean clear = true;
+                      if (keysVisible) {
+                          for (int i = 0; i < keyLp.length; i++) {
+                              WindowManager.LayoutParams lp = keyLp[i];
+                              if (lp == null) continue;
+                              if (!(x2 < lp.x || x1 > lp.x + ks || y2 < lp.y || y1 > lp.y + ks)) {
+                                  clear = false;
+                                  break;
+                              }
+                          }
+                      }
+                      if (clear) return new float[]{cx, cy};
+                      if (best == null) best = new float[]{cx, cy};
+                  }
+                  if (best != null) return best;
+                  return new float[]{m.widthPixels / 2f, m.heightPixels * 0.35f};
+              }
+
+              private void updateStatus() {
+                  if (panel == null) return;
+                  panel.setStatus("Deslizes: enviados " + sent + " | ok " + done
+                          + " | cancelados " + cancelled + " | recusados " + refused);
+              }
+
+              // ---------- painel flutuante recolhível ----------
+
+              static final class Panel {
+                  interface Listener {
+                      void onKeysVisible(boolean on);
+                      void onEditMode(boolean on);
+                  }
+
+                  private final WindowManager wm;
+                  private final float dp;
+                  private final FrameLayout root;
+                  private final TextView icon;
+                  private final LinearLayout box;
+                  private final TextView status;
+                  private final WindowManager.LayoutParams lp;
+                  private boolean attached;
+
+                  Panel(Context ctx, WindowManager wm, final Listener listener) {
+                      this.wm = wm;
+                      this.dp = ctx.getResources().getDisplayMetrics().density;
+
+                      lp = new WindowManager.LayoutParams(
+                              ViewGroup.LayoutParams.WRAP_CONTENT,
+                              ViewGroup.LayoutParams.WRAP_CONTENT,
+                              WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                              PixelFormat.TRANSLUCENT);
+                      lp.gravity = Gravity.TOP | Gravity.START;
+                      lp.x = px(12);
+                      lp.y = px(120);
+
+                      root = new FrameLayout(ctx);
+
+                      icon = new TextView(ctx);
+                      icon.setText("KS");
+                      icon.setTextColor(Color.WHITE);
+                      icon.setTypeface(Typeface.DEFAULT_BOLD);
+                      icon.setGravity(Gravity.CENTER);
+                      icon.setBackground(shape(0xE6202020, true));
+                      root.addView(icon, new FrameLayout.LayoutParams(px(44), px(44)));
+
+                      box = new LinearLayout(ctx);
+                      box.setOrientation(LinearLayout.VERTICAL);
+                      box.setPadding(px(10), px(8), px(10), px(8));
+                      box.setBackground(shape(0xEE181818, false));
+                      box.setVisibility(View.GONE);
+
+                      LinearLayout header = new LinearLayout(ctx);
+                      header.setOrientation(LinearLayout.HORIZONTAL);
+                      header.setGravity(Gravity.CENTER_VERTICAL);
+                      TextView title = new TextView(ctx);
+                      title.setText("KS TECLAS");
+                      title.setTextColor(0xFF3DDC84);
+                      title.setTypeface(Typeface.DEFAULT_BOLD);
+                      header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                      TextView collapse = new TextView(ctx);
+                      collapse.setText("\u2014");
+                      collapse.setTextColor(Color.WHITE);
+                      collapse.setTextSize(20);
+                      collapse.setPadding(px(14), px(4), px(4), px(4));
+                      header.addView(collapse);
+                      box.addView(header);
+
+                      Switch swVisible = new Switch(ctx);
+                      swVisible.setText("Mostrar teclas");
+                      swVisible.setTextColor(Color.WHITE);
+                      swVisible.setPadding(0, px(8), 0, px(4));
+                      swVisible.setChecked(true);
+                      swVisible.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                          @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                              listener.onKeysVisible(on);
+                          }
+                      });
+                      box.addView(swVisible);
+
+                      Switch swEdit = new Switch(ctx);
+                      swEdit.setText("Mover teclas");
+                      swEdit.setTextColor(Color.WHITE);
+                      swEdit.setPadding(0, px(4), 0, px(8));
+                      swEdit.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                          @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                              listener.onEditMode(on);
+                          }
+                      });
+                      box.addView(swEdit);
+
+                      status = new TextView(ctx);
+                      status.setTextColor(0xFFBBBBBB);
+                      status.setTextSize(11);
+                      box.addView(status);
+
+                      root.addView(box, new FrameLayout.LayoutParams(px(210), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                      makeDraggable(icon, true);
+                      makeDraggable(header, false);
+                      collapse.setOnClickListener(new View.OnClickListener() {
+                          @Override public void onClick(View v) { setExpanded(false); }
+                      });
+                  }
+
+                  private int px(int v) { return (int) (v * dp + 0.5f); }
+
+                  private GradientDrawable shape(int color, boolean oval) {
+                      GradientDrawable g = new GradientDrawable();
+                      g.setShape(oval ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+                      g.setColor(color);
+                      if (!oval) g.setCornerRadius(10 * dp);
+                      g.setStroke(px(1), 0xFF3DDC84);
+                      return g;
+                  }
+
+                  void setStatus(String text) { status.setText(text); }
+
+                  private void setExpanded(boolean on) {
+                      box.setVisibility(on ? View.VISIBLE : View.GONE);
+                      icon.setVisibility(on ? View.GONE : View.VISIBLE);
+                      if (attached) {
+                          try { wm.updateViewLayout(root, lp); } catch (RuntimeException ignored) { }
+                      }
+                  }
+
+                  void attach() {
+                      if (attached) return;
+                      wm.addView(root, lp);
+                      attached = true;
+                  }
+
+                  void detach() {
+                      if (!attached) return;
+                      try { wm.removeView(root); } catch (RuntimeException ignored) { }
+                      attached = false;
+                  }
+
+                  private void makeDraggable(View handle, final boolean clickExpands) {
+                      handle.setOnTouchListener(new View.OnTouchListener() {
+                          float downX, downY;
+                          int startX, startY;
+                          boolean moved;
+
+                          @Override public boolean onTouch(View v, MotionEvent e) {
+                              switch (e.getActionMasked()) {
+                                  case MotionEvent.ACTION_DOWN:
+                                      downX = e.getRawX(); downY = e.getRawY();
+                                      startX = lp.x; startY = lp.y;
+                                      moved = false;
+                                      return true;
+                                  case MotionEvent.ACTION_MOVE: {
+                                      float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                                      if (!moved && Math.hypot(dx, dy) > 8 * dp) moved = true;
+                                      if (moved && attached) {
+                                          lp.x = Math.max(0, (int) (startX + dx));
+                                          lp.y = Math.max(0, (int) (startY + dy));
+                                          try { wm.updateViewLayout(root, lp); } catch (RuntimeException ignored) { }
+                                      }
+                                      return true;
+                                  }
+                                  case MotionEvent.ACTION_UP:
+                                      if (!moved && clickExpands) setExpanded(true);
+                                      return true;
+                                  default:
+                                      return false;
+                              }
+                          }
+                      });
+                  }
+              }
+          }
+          EOF
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+      - name: Aceitar licencas do SDK
+        run: yes | sdkmanager --licenses > /dev/null || true
+      - name: Compilar
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewTouch-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
